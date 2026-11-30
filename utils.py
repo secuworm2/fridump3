@@ -19,8 +19,11 @@ def printProgress(times, total, prefix='', suffix='', decimals=2, bar=100):
 
 
 # A very basic implementations of Strings
+STRINGS_FILE = "strings.txt"
+
+
 def strings(filename, directory, min=4):
-    strings_file = os.path.join(directory, "strings.txt")
+    strings_file = os.path.join(directory, STRINGS_FILE)
     path = os.path.join(directory, filename)
     with open(path, encoding='Latin-1') as infile:
         str_list = re.findall("[A-Za-z0-9/\-:;.,_$%'!()[\]<> \#]+", infile.read())

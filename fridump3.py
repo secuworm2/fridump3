@@ -83,7 +83,7 @@ try:
         session = frida.attach(APP_NAME)
 except Exception as e:
     print(str(e))
-    sys.exit()
+    sys.exit(1)
 
 
 # Selecting Output directory
@@ -102,8 +102,6 @@ else:
     if not os.path.exists(DIRECTORY):
         print("Creating directory...")
         os.makedirs(DIRECTORY)
-
-mem_access_viol = ""
 
 print("Starting Memory dump...")
 
@@ -133,26 +131,41 @@ if arguments.max_size is not None:
 
 i = 0
 l = len(ranges)
+failed = 0
 
 # Performing the memory dump
-for range in ranges:
-    logging.debug("Base Address: " + str(range["base"]))
-    logging.debug("")
-    logging.debug("Size: " + str(range["size"]))
-    if range["size"] > MAX_SIZE:
-        logging.debug("Too big, splitting the dump into chunks")
-        mem_access_viol = dumper.splitter(
-            agent, range["base"], range["size"], MAX_SIZE, mem_access_viol, DIRECTORY)
-        continue
-    mem_access_viol = dumper.dump_to_file(
-        agent, range["base"], range["size"], mem_access_viol, DIRECTORY)
-    i += 1
-    utils.printProgress(i, l, prefix='Progress:', suffix='Complete', bar=50)
+try:
+    for region in ranges:
+        logging.debug("Base Address: " + str(region["base"]))
+        logging.debug("")
+        logging.debug("Size: " + str(region["size"]))
+        if region["size"] > MAX_SIZE:
+            logging.debug("Too big, splitting the dump into chunks")
+            failed += dumper.splitter(
+                agent, region["base"], region["size"], MAX_SIZE, DIRECTORY)
+        elif not dumper.dump_to_file(
+                agent, region["base"], region["size"], DIRECTORY):
+            failed += 1
+        i += 1
+        utils.printProgress(i, l, prefix='Progress:', suffix='Complete', bar=50)
+except Exception as e:
+    # Not a per-region read error: the session, the target process or the
+    # output directory is gone, so every further read would fail the same way.
+    print("\nDump aborted after %d of %d regions: %s: %s" %
+          (i, l, type(e).__name__, e))
+    sys.exit(1)
+
+if failed:
+    print("%d region(s)/chunk(s) could not be read (see warnings above)." % failed)
 
 # Run Strings if selected
 
 if STRINGS:
-    files = os.listdir(DIRECTORY)
+    # Start from an empty strings.txt and only scan dump files, so that a
+    # re-run neither duplicates results nor scans strings.txt itself.
+    open(os.path.join(DIRECTORY, utils.STRINGS_FILE), "w").close()
+    files = sorted(f for f in os.listdir(DIRECTORY)
+                   if f.endswith(dumper.DUMP_SUFFIX))
     i = 0
     l = len(files)
     print("Running strings on all files:")
