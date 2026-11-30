@@ -1,12 +1,15 @@
 import sys
-import string
-import logging
-import os
 import re
 
+STRINGS_FILE = "strings.txt"
+STRINGS_MIN_LEN = 4
+
+# Printable ASCII, as single bytes and as UTF-16LE code units
+_ASCII_RE = re.compile(rb'[\x20-\x7e]{%d,}' % STRINGS_MIN_LEN)
+_UTF16_RE = re.compile(rb'(?:[\x20-\x7e]\x00){%d,}' % STRINGS_MIN_LEN)
+
+
 # Progress bar function
-
-
 def printProgress(times, total, prefix='', suffix='', decimals=2, bar=100):
     filled = int(round(bar * times / float(total)))
     percents = round(100.00 * (times / float(total)), decimals)
@@ -18,22 +21,33 @@ def printProgress(times, total, prefix='', suffix='', decimals=2, bar=100):
         print("\n")
 
 
-# A very basic implementations of Strings
-STRINGS_FILE = "strings.txt"
+# A very basic implementation of Strings.
+# Writes one line per string to the open text file `out`:
+#   <address in the target process> <A|U> <string>
+# where A is an ASCII string and U a UTF-16LE one.
+def strings(path, base, out):
+    with open(path, 'rb') as infile:
+        data = infile.read()
+    found = [(m.start(), 'A', m.group().decode('ascii'))
+             for m in _ASCII_RE.finditer(data)]
+    found += [(m.start(), 'U', m.group().decode('utf-16-le'))
+              for m in _UTF16_RE.finditer(data)]
+    found.sort()
+    for offset, kind, text in found:
+        out.write('0x%016x %s %s\n' % (base + offset, kind, text))
+    return len(found)
 
 
-def strings(filename, directory, min=4):
-    strings_file = os.path.join(directory, STRINGS_FILE)
-    path = os.path.join(directory, filename)
-    with open(path, encoding='Latin-1') as infile:
-        str_list = re.findall("[A-Za-z0-9/\-:;.,_$%'!()[\]<> \#]+", infile.read())
-        with open(strings_file, "a") as st:
-            for string in str_list:
-                if len(string) > min:
-                    logging.debug(string)
-                    st.write(string + "\n")
+# Bytes as a single line of text, unprintable characters shown as dots
+def printable(data, utf16=False):
+    if utf16:
+        text = data[:len(data) & ~1].decode('utf-16-le', errors='replace')
+    else:
+        text = data.decode('latin-1')
+    return ''.join(c if ' ' <= c <= '~' else '.' for c in text)
 
-# Normalize thw namo of application works better on frida
+
+# Normalize the name of application works better on frida
 def normalize_app_name(appName=str):
     try:
         appName = int(appName)
